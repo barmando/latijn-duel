@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Trophy, RotateCcw, Users, PlayCircle, Sparkles, BookOpen } from "lucide-react";
-import { motion } from "framer-motion";
+import { Trophy, RotateCcw, Users, PlayCircle, Sparkles, BookOpen, BarChart3, Target } from "lucide-react";
 
 const allCards = [
   { lesson: 1, front: "flumen, flumina", back: "rivier" },
@@ -176,12 +175,13 @@ function buttonStyle(background, color = "white") {
   return {
     background,
     color,
-    border: "none",
+    border: background === "#ffffff" ? "1px solid #cbd5e1" : "none",
     borderRadius: "14px",
     padding: "14px 20px",
     fontSize: "16px",
     fontWeight: "700",
     cursor: "pointer",
+    width: "100%",
   };
 }
 
@@ -189,57 +189,162 @@ function cardStyle(extra = {}) {
   return {
     background: "white",
     borderRadius: "24px",
-    padding: "24px",
+    padding: "20px",
     boxShadow: "0 10px 30px rgba(0,0,0,0.08)",
     ...extra,
   };
 }
 
+function normalize(text) {
+  return text
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/[.,/#!$%^&*;:{}=\-_`~()]/g, "");
+}
+
 export default function App() {
   const [screen, setScreen] = useState("home");
+  const [mode, setMode] = useState("solo");
   const [cards, setCards] = useState(shuffle(allCards));
   const [index, setIndex] = useState(0);
   const [showBack, setShowBack] = useState(false);
   const [player, setPlayer] = useState(1);
   const [score1, setScore1] = useState(0);
   const [score2, setScore2] = useState(0);
+  const [answer, setAnswer] = useState("");
+  const [feedback, setFeedback] = useState("");
+  const [wrongCards, setWrongCards] = useState([]);
+  const [repeatWrongOnly, setRepeatWrongOnly] = useState(false);
+  const [stats, setStats] = useState({
+    player1Correct: 0,
+    player1Wrong: 0,
+    player2Correct: 0,
+    player2Wrong: 0,
+    soloCorrect: 0,
+    soloWrong: 0,
+  });
 
   const current = cards[index];
   const totalCards = cards.length;
   const progress = totalCards ? ((index + 1) / totalCards) * 100 : 0;
   const isLastCard = index === totalCards - 1;
 
-  const startGame = () => {
-    setCards(shuffle(allCards));
+  const startGame = (selectedMode = mode, wrongOnly = false) => {
+    const source = wrongOnly && wrongCards.length > 0 ? wrongCards : allCards;
+    setMode(selectedMode);
+    setCards(shuffle(source));
     setIndex(0);
     setShowBack(false);
     setPlayer(1);
     setScore1(0);
     setScore2(0);
+    setAnswer("");
+    setFeedback("");
+    setRepeatWrongOnly(wrongOnly);
+    if (!wrongOnly) setWrongCards([]);
+    setStats({
+      player1Correct: 0,
+      player1Wrong: 0,
+      player2Correct: 0,
+      player2Wrong: 0,
+      soloCorrect: 0,
+      soloWrong: 0,
+    });
     setScreen("game");
   };
 
   const nextTurn = () => {
     setShowBack(false);
+    setAnswer("");
     if (isLastCard) {
       setScreen("winner");
       return;
     }
     setIndex((prev) => prev + 1);
-    setPlayer((prev) => (prev === 1 ? 2 : 1));
+    if (mode === "duo") {
+      setPlayer((prev) => (prev === 1 ? 2 : 1));
+    }
+  };
+
+  const addWrongCard = () => {
+    setWrongCards((prev) => {
+      const exists = prev.some((card) => card.front === current.front && card.back === current.back);
+      if (exists) return prev;
+      return [...prev, current];
+    });
   };
 
   const correct = () => {
-    if (player === 1) setScore1((s) => s + 1);
-    else setScore2((s) => s + 1);
+    if (mode === "duo") {
+      if (player === 1) {
+        setScore1((s) => s + 1);
+        setStats((prev) => ({ ...prev, player1Correct: prev.player1Correct + 1 }));
+      } else {
+        setScore2((s) => s + 1);
+        setStats((prev) => ({ ...prev, player2Correct: prev.player2Correct + 1 }));
+      }
+    } else {
+      setStats((prev) => ({ ...prev, soloCorrect: prev.soloCorrect + 1 }));
+    }
     nextTurn();
   };
 
   const wrong = () => {
+    addWrongCard();
+    if (mode === "duo") {
+      if (player === 1) {
+        setStats((prev) => ({ ...prev, player1Wrong: prev.player1Wrong + 1 }));
+      } else {
+        setStats((prev) => ({ ...prev, player2Wrong: prev.player2Wrong + 1 }));
+      }
+    } else {
+      setStats((prev) => ({ ...prev, soloWrong: prev.soloWrong + 1 }));
+    }
     nextTurn();
   };
 
+  const checkAnswer = () => {
+    const correctAnswer = normalize(current.back);
+    const userAnswer = normalize(answer);
+
+    if (!userAnswer) {
+      setFeedback("Typ eerst een antwoord.");
+      return;
+    }
+
+    const pieces = correctAnswer.split(" / ").map((p) => normalize(p));
+
+    const isCorrect =
+      pieces.includes(userAnswer) ||
+      correctAnswer.includes(userAnswer) ||
+      userAnswer.includes(correctAnswer);
+
+    if (isCorrect) {
+      setFeedback("✅ Goed!");
+      setTimeout(() => {
+        setFeedback("");
+        correct();
+      }, 600);
+    } else {
+      setFeedback(`❌ Fout. Antwoord: ${current.back}`);
+      setTimeout(() => {
+        setFeedback("");
+        wrong();
+      }, 1200);
+    }
+  };
+
   const winnerText = useMemo(() => getWinner(score1, score2), [score1, score2]);
+
+  const totalCorrect =
+    stats.player1Correct + stats.player2Correct + stats.soloCorrect;
+  const totalWrong =
+    stats.player1Wrong + stats.player2Wrong + stats.soloWrong;
+  const accuracy =
+    totalCorrect + totalWrong === 0
+      ? 0
+      : Math.round((totalCorrect / (totalCorrect + totalWrong)) * 100);
 
   return (
     <div
@@ -250,16 +355,16 @@ export default function App() {
         fontFamily: "Arial, sans-serif",
       }}
     >
-      <div style={{ maxWidth: "1100px", margin: "0 auto", padding: "24px" }}>
+      <div style={{ maxWidth: "1100px", margin: "0 auto", padding: "16px" }}>
         {screen === "home" && (
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
+          <div>
             <div
               style={{
                 ...cardStyle(),
                 background: "#0f172a",
                 color: "white",
-                padding: "40px",
-                marginBottom: "24px",
+                padding: "28px",
+                marginBottom: "20px",
               }}
             >
               <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "16px" }}>
@@ -267,20 +372,46 @@ export default function App() {
                   SPQR Latijn
                 </span>
                 <span style={{ background: "rgba(255,255,255,0.2)", padding: "8px 14px", borderRadius: "999px" }}>
-                  2 spelers
+                  mobiel vriendelijk
                 </span>
               </div>
 
-              <h1 style={{ fontSize: "56px", margin: 0 }}>Latijn Duel</h1>
+              <h1 style={{ fontSize: "clamp(32px, 8vw, 56px)", margin: 0 }}>Latijn Duel</h1>
               <p style={{ fontSize: "18px", lineHeight: 1.6, maxWidth: "700px" }}>
-                Een echte websiteversie van jouw flashcard-spel. Speel om de beurt, draai de kaart,
-                zeg het antwoord hardop en verzamel punten.
+                Oefen woordjes alleen of met twee spelers. Foute woorden kun je daarna
+                apart opnieuw trainen.
               </p>
 
-              <button onClick={startGame} style={buttonStyle("#2563eb")}>
-                <PlayCircle size={18} style={{ verticalAlign: "middle", marginRight: "8px" }} />
-                Start spel
-              </button>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                  gap: "12px",
+                  marginTop: "18px",
+                }}
+              >
+                <button onClick={() => startGame("solo")} style={buttonStyle("#2563eb")}>
+                  <PlayCircle size={18} style={{ verticalAlign: "middle", marginRight: "8px" }} />
+                  Start oefenmodus
+                </button>
+
+                <button onClick={() => startGame("duo")} style={buttonStyle("#16a34a")}>
+                  <Users size={18} style={{ verticalAlign: "middle", marginRight: "8px" }} />
+                  Start 2 spelers
+                </button>
+
+                <button
+                  onClick={() => startGame("solo", true)}
+                  disabled={wrongCards.length === 0}
+                  style={{
+                    ...buttonStyle(wrongCards.length === 0 ? "#94a3b8" : "#f59e0b"),
+                    opacity: wrongCards.length === 0 ? 0.7 : 1,
+                  }}
+                >
+                  <Target size={18} style={{ verticalAlign: "middle", marginRight: "8px" }} />
+                  Herhaal moeilijke woorden ({wrongCards.length})
+                </button>
+              </div>
             </div>
 
             <div
@@ -291,40 +422,54 @@ export default function App() {
               }}
             >
               <div style={cardStyle()}>
-                <Users size={32} />
-                <h2>Twee spelers</h2>
-                <p>Speel om de beurt en houd automatisch de score bij.</p>
+                <BookOpen size={32} />
+                <h2>Oefenmodus</h2>
+                <p>Train alleen, typ je antwoord en krijg meteen feedback.</p>
               </div>
 
               <div style={cardStyle()}>
-                <BookOpen size={32} />
-                <h2>Latijn oefenen</h2>
-                <p>Oefen woorden van les 1 t/m 4 op een speelse manier.</p>
+                <Target size={32} />
+                <h2>Moeilijke woorden</h2>
+                <p>Foute antwoorden worden onthouden voor een extra ronde.</p>
+              </div>
+
+              <div style={cardStyle()}>
+                <BarChart3 size={32} />
+                <h2>Statistieken</h2>
+                <p>Bekijk goed, fout en nauwkeurigheid per ronde.</p>
               </div>
 
               <div style={cardStyle()}>
                 <Sparkles size={32} />
-                <h2>Website-stijl</h2>
-                <p>Met startscherm, spelpagina en een winnaarsscherm.</p>
+                <h2>Mobiel</h2>
+                <p>Knoppen en vakken zijn groter gemaakt voor telefoon en tablet.</p>
               </div>
             </div>
-          </motion.div>
+          </div>
         )}
 
         {screen === "game" && current && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+          <div>
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "2fr 1fr",
+                gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
                 gap: "16px",
-                marginBottom: "20px",
+                marginBottom: "16px",
               }}
             >
               <div style={cardStyle()}>
-                <p style={{ margin: 0, color: "#64748b" }}>Huidige beurt</p>
-                <h2 style={{ marginTop: "8px" }}>Speler {player}</h2>
-                <p>Kaart {index + 1} / {totalCards}</p>
+                <p style={{ margin: 0, color: "#64748b" }}>
+                  {mode === "duo" ? "Huidige beurt" : "Oefenmodus"}
+                </p>
+                <h2 style={{ marginTop: "8px" }}>
+                  {mode === "duo" ? `Speler ${player}` : "1 speler"}
+                </h2>
+                <p>
+                  Kaart {index + 1} / {totalCards}
+                  {repeatWrongOnly ? " · moeilijke woorden" : ""}
+                </p>
+
                 <div
                   style={{
                     height: "14px",
@@ -345,60 +490,118 @@ export default function App() {
               </div>
 
               <div style={cardStyle()}>
-                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "12px", fontWeight: "700" }}>
-                  <span>Speler 1</span>
-                  <span>{score1}</span>
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "700" }}>
-                  <span>Speler 2</span>
-                  <span>{score2}</span>
-                </div>
+                {mode === "duo" ? (
+                  <>
+                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "12px", fontWeight: "700" }}>
+                      <span>Speler 1</span>
+                      <span>{score1}</span>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "700" }}>
+                      <span>Speler 2</span>
+                      <span>{score2}</span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "12px", fontWeight: "700" }}>
+                      <span>Goed</span>
+                      <span>{stats.soloCorrect}</span>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "700" }}>
+                      <span>Fout</span>
+                      <span>{stats.soloWrong}</span>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
-            <motion.div whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }}>
+            <div
+              onClick={() => setShowBack((s) => !s)}
+              style={{
+                ...cardStyle({
+                  minHeight: "280px",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  textAlign: "center",
+                  cursor: "pointer",
+                  marginBottom: "16px",
+                  border: "2px solid #cbd5e1",
+                }),
+              }}
+            >
               <div
-                onClick={() => setShowBack((s) => !s)}
                 style={{
-                  ...cardStyle({
-                    minHeight: "340px",
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    textAlign: "center",
-                    cursor: "pointer",
-                    marginBottom: "20px",
-                    border: "2px solid #cbd5e1",
-                  }),
+                  marginBottom: "24px",
+                  background: "#e2e8f0",
+                  padding: "8px 14px",
+                  borderRadius: "999px",
+                  fontWeight: "700",
+                  fontSize: "14px",
                 }}
               >
-                <div
-                  style={{
-                    marginBottom: "24px",
-                    background: "#e2e8f0",
-                    padding: "8px 14px",
-                    borderRadius: "999px",
-                    fontWeight: "700",
-                  }}
-                >
-                  Klik om om te draaien
-                </div>
-
-                <div style={{ fontSize: "44px", fontWeight: "700" }}>
-                  {showBack ? current.back : current.front}
-                </div>
-
-                <p style={{ color: "#64748b", marginTop: "20px" }}>
-                  {showBack ? "Betekenis" : "Latijns woord"}
-                </p>
+                Klik om om te draaien
               </div>
-            </motion.div>
+
+              <div style={{ fontSize: "clamp(28px, 6vw, 44px)", fontWeight: "700" }}>
+                {showBack ? current.back : current.front}
+              </div>
+
+              <p style={{ color: "#64748b", marginTop: "20px" }}>
+                {showBack ? "Betekenis" : "Latijns woord"}
+              </p>
+            </div>
+
+            <div style={{ ...cardStyle(), marginBottom: "16px" }}>
+              <h3 style={{ marginTop: 0 }}>Typ je antwoord</h3>
+              <input
+                type="text"
+                value={answer}
+                onChange={(e) => setAnswer(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") checkAnswer();
+                }}
+                placeholder="Typ hier de Nederlandse betekenis"
+                style={{
+                  width: "100%",
+                  padding: "16px",
+                  fontSize: "16px",
+                  borderRadius: "12px",
+                  border: "1px solid #cbd5e1",
+                  marginBottom: "12px",
+                  boxSizing: "border-box",
+                }}
+              />
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+                  gap: "12px",
+                }}
+              >
+                <button onClick={checkAnswer} style={buttonStyle("#2563eb")}>
+                  Check antwoord
+                </button>
+
+                <button onClick={() => setShowBack(true)} style={buttonStyle("#475569")}>
+                  Toon antwoord
+                </button>
+              </div>
+
+              {feedback && (
+                <p style={{ marginTop: "14px", fontWeight: "700", fontSize: "18px" }}>
+                  {feedback}
+                </p>
+              )}
+            </div>
 
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
                 gap: "12px",
                 marginBottom: "16px",
               }}
@@ -407,15 +610,15 @@ export default function App() {
                 Draai kaart
               </button>
               <button onClick={correct} style={buttonStyle("#16a34a")}>
-                Goed
+                Handmatig goed
               </button>
               <button onClick={wrong} style={buttonStyle("#ffffff", "#0f172a")}>
-                Fout
+                Handmatig fout
               </button>
             </div>
 
-            <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
-              <button onClick={startGame} style={buttonStyle("#ffffff", "#0f172a")}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px" }}>
+              <button onClick={() => startGame(mode)} style={buttonStyle("#ffffff", "#0f172a")}>
                 <RotateCcw size={16} style={{ verticalAlign: "middle", marginRight: "8px" }} />
                 Opnieuw beginnen
               </button>
@@ -424,40 +627,89 @@ export default function App() {
                 Terug naar start
               </button>
             </div>
-          </motion.div>
+          </div>
         )}
 
         {screen === "winner" && (
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-            <div style={{ ...cardStyle(), textAlign: "center", padding: "40px" }}>
+          <div>
+            <div style={{ ...cardStyle(), textAlign: "center", padding: "28px" }}>
               <Trophy size={56} style={{ marginBottom: "16px" }} />
-              <h1>{winnerText}</h1>
-              <p>Eindscore: speler 1 = {score1} · speler 2 = {score2}</p>
+              <h1>{mode === "duo" ? winnerText : "Oefenronde klaar!"}</h1>
+
+              {mode === "duo" ? (
+                <p>Eindscore: speler 1 = {score1} · speler 2 = {score2}</p>
+              ) : (
+                <p>
+                  Goed: {stats.soloCorrect} · Fout: {stats.soloWrong} · Nauwkeurigheid: {accuracy}%
+                </p>
+              )}
 
               <div
                 style={{
                   display: "grid",
                   gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
                   gap: "16px",
-                  maxWidth: "700px",
+                  maxWidth: "800px",
                   margin: "24px auto",
                 }}
               >
-                <div style={cardStyle()}>
-                  <p style={{ color: "#64748b" }}>Speler 1</p>
-                  <p style={{ fontSize: "36px", fontWeight: "700", margin: 0 }}>{score1}</p>
-                </div>
+                {mode === "duo" ? (
+                  <>
+                    <div style={cardStyle()}>
+                      <p style={{ color: "#64748b" }}>Speler 1</p>
+                      <p style={{ fontSize: "36px", fontWeight: "700", margin: 0 }}>{score1}</p>
+                      <p style={{ marginBottom: 0 }}>Goed: {stats.player1Correct} · Fout: {stats.player1Wrong}</p>
+                    </div>
 
-                <div style={cardStyle()}>
-                  <p style={{ color: "#64748b" }}>Speler 2</p>
-                  <p style={{ fontSize: "36px", fontWeight: "700", margin: 0 }}>{score2}</p>
-                </div>
+                    <div style={cardStyle()}>
+                      <p style={{ color: "#64748b" }}>Speler 2</p>
+                      <p style={{ fontSize: "36px", fontWeight: "700", margin: 0 }}>{score2}</p>
+                      <p style={{ marginBottom: 0 }}>Goed: {stats.player2Correct} · Fout: {stats.player2Wrong}</p>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div style={cardStyle()}>
+                      <p style={{ color: "#64748b" }}>Goed</p>
+                      <p style={{ fontSize: "36px", fontWeight: "700", margin: 0 }}>{stats.soloCorrect}</p>
+                    </div>
+
+                    <div style={cardStyle()}>
+                      <p style={{ color: "#64748b" }}>Fout</p>
+                      <p style={{ fontSize: "36px", fontWeight: "700", margin: 0 }}>{stats.soloWrong}</p>
+                    </div>
+
+                    <div style={cardStyle()}>
+                      <p style={{ color: "#64748b" }}>Nauwkeurigheid</p>
+                      <p style={{ fontSize: "36px", fontWeight: "700", margin: 0 }}>{accuracy}%</p>
+                    </div>
+                  </>
+                )}
               </div>
 
-              <div style={{ display: "flex", justifyContent: "center", gap: "12px", flexWrap: "wrap" }}>
-                <button onClick={startGame} style={buttonStyle("#2563eb")}>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                  gap: "12px",
+                  maxWidth: "800px",
+                  margin: "0 auto",
+                }}
+              >
+                <button onClick={() => startGame(mode)} style={buttonStyle("#2563eb")}>
                   <RotateCcw size={16} style={{ verticalAlign: "middle", marginRight: "8px" }} />
                   Nog een keer
+                </button>
+
+                <button
+                  onClick={() => startGame("solo", true)}
+                  disabled={wrongCards.length === 0}
+                  style={{
+                    ...buttonStyle(wrongCards.length === 0 ? "#94a3b8" : "#f59e0b"),
+                    opacity: wrongCards.length === 0 ? 0.7 : 1,
+                  }}
+                >
+                  Moeilijke woorden opnieuw ({wrongCards.length})
                 </button>
 
                 <button onClick={() => setScreen("home")} style={buttonStyle("#ffffff", "#0f172a")}>
@@ -465,7 +717,7 @@ export default function App() {
                 </button>
               </div>
             </div>
-          </motion.div>
+          </div>
         )}
       </div>
     </div>
